@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Salterina e la Piena</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none}
+html,body{height:100%;overflow:hidden;background:#10261f;color:#fff3d6;font-family:Trebuchet MS,sans-serif;touch-action:none}
+body{display:flex;flex-direction:column;align-items:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#hud{padding:8px;font-weight:bold;font-size:15px}
+#wrap{flex:1;min-height:0;width:100%;display:flex;justify-content:center}
+canvas{height:100%;max-width:100%;object-fit:contain}
+#pad{display:flex;gap:10px;padding:8px}
+button{font:bold 22px sans-serif;width:72px;height:52px;border:0;border-radius:14px;background:#f2b544;color:#10261f;touch-action:none}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="wrap"><canvas id="c" width="360" height="640"></canvas></div>
+<div id="pad">
+<button data-d="l">◀</button><button data-d="u">▲</button><button data-d="d">▼</button><button data-d="r">▶</button>
+</div>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),hud=document.getElementById('hud');
+const W=360,H=64,T=540;
+let lanes,frog,score,lives,level,nextBonus,best=0,state='start',msg='',msgT=0,last=0,time=0,ac;
+try{best=+localStorage.getItem('salterina')||0}catch(e){}
+
+function beep(f,d){
+  try{
+    ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+    const o=ac.createOscillator(),v=ac.createGain();
+    o.type='triangle';o.frequency.value=f;v.gain.value=.12;
+    o.connect(v);v.connect(ac.destination);o.start();o.stop(ac.currentTime+d);
+  }catch(e){}
+}
+function build(){
+  lanes=[];
+  const n=Math.max(2,4-Math.floor((level-1)/2));
+  for(let r=1;r<=8;r++){
+    const croc=level>=4?r%2==0:r%3==2;
+    const slots=n+(croc?1:0),gap=T/slots;
+    const w=Math.min(gap-18,Math.max(58,108-level*6));
+    const speed=Math.min(150,28+level*9+(r*13)%22)*(r%2?1:-1);
+    const items=[],off=Math.random()*T;
+    for(let i=0;i<slots;i++){
+      const isCroc=croc&&i==0;
+      items.push({x:(off+i*gap)%T,w:isCroc?Math.min(70,gap-18):w,
+        k:isCroc?'croc':['tronco','foglia','cassa'][(r+i)%3]});
+    }
+    lanes[r]={speed,items};
+  }
+}
+function place(){frog={x:W/2,row:9,min:9,hop:0}}
+function newGame(){score=0;lives=3;level=1;nextBonus=3000;build();place();state='play'}
+function add(p){
+  score+=p;
+  while(score>=nextBonus){lives++;nextBonus+=3000;say('+1 rana!');beep(990,.3)}
+  if(score>best){best=score;try{localStorage.setItem('salterina',best)}catch(e){}}
+}
+function say(t){msg=t;msgT=1.5}
+function die(why){
+  lives--;beep(110,.4);say(why);
+  if(lives<=0)state='over';else place();
+}
+function move(d){
+  if(state!='play'){newGame();return}
+  if(frog.hop>0)return;
+  if(d=='l')frog.x=Math.max(18,frog.x-45);
+  if(d=='r')frog.x=Math.min(W-18,frog.x+45);
+  if(d=='u')frog.row--;
+  if(d=='d'&&frog.row<9)frog.row++;
+  frog.hop=.13;beep(420,.07);
+  if(frog.row<frog.min){frog.min=frog.row;add(50)}
+  if(frog.row==0){
+    add(500+level*100);level++;say('Livello '+level);beep(660,.25);build();place();
+  }
+}
+const left=i=>i.x-90;
+function update(dt){
+  time+=dt;msgT-=dt;
+  if(state!='play')return;
+  for(let r=1;r<=8;r++)for(const i of lanes[r].items)i.x=(i.x+lanes[r].speed*dt+T)%T;
+  if(frog.hop>0){frog.hop-=dt;if(frog.hop>0)return}
+  if(frog.row<1||frog.row>8)return;
+  const l=lanes[frog.row];
+  if(l.items.some(i=>i.k=='croc'&&frog.x>left(i)-10&&frog.x<left(i)+i.w+10))return die('Coccodrillo!');
+  if(!l.items.some(i=>i.k!='croc'&&frog.x>left(i)-6&&frog.x<left(i)+i.w+6))return die('Splash!');
+  frog.x+=l.speed*dt;
+  if(frog.x<0||frog.x>W)die('Trascinata via!');
+}
+function oval(x,y,a,b,col){g.fillStyle=col;g.beginPath();g.ellipse(x,y,a,b,0,0,7);g.fill()}
+function box(x,y,w,h,col){g.fillStyle=col;g.fillRect(x,y,w,h)}
+function drawItem(i,y,dir){
+  const x=left(i),w=i.w;
+  if(i.k=='tronco'){
+    box(x+10,y+12,w-20,40,'#8a5a33');oval(x+10,y+32,10,20,'#d9a86c');oval(x+w-10,y+32,10,20,'#8a5a33');
+    box(x+22,y+22,w-44,3,'#5f3c20');box(x+28,y+40,w-52,3,'#5f3c20');
+  }else if(i.k=='foglia'){
+    oval(x+w/2,y+32,w/2,24,'#3f9b52');oval(x+w/2,y+32,w/2-7,17,'#57b864');oval(x+w*.75,y+25,5,5,'#ff9fc2');
+  }else if(i.k=='cassa'){
+    box(x,y+11,w,42,'#c8893f');g.strokeStyle='#6e4518';g.lineWidth=4;g.strokeRect(x+3,y+14,w-6,36);
+    g.beginPath();g.moveTo(x+3,y+14);g.lineTo(x+w-3,y+50);g.stroke();
+  }else{
+    const head=dir>0?x+w-14:x+14;
+    oval(x+w/2,y+32,w/2,15,'#596b23');
+    for(let s=14;s<w-14;s+=12)oval(x+s,y+32,4,4,'#85972f');
+    oval(head,y+32,17,19,'#6d8229');
+    oval(head,y+20,6,6,'#ffe14d');oval(head,y+44,6,6,'#ffe14d');
+    oval(head,y+20,2,4,'#000');oval(head,y+44,2,4,'#000');
+    for(let s=-8;s<=8;s+=8)box(head+(dir>0?12:-16),y+31+s,4,3,'#fff');
+  }
+}
+function drawFrog(){
+  const x=frog.x,y=frog.row*H+32,s=frog.hop>0?1.25:1;
+  g.save();g.translate(x,y);g.scale(s,s);
+  for(const k of[-1,1]){oval(k*16,12,8,6,'#ff8a3d');oval(k*14,-8,6,5,'#ff8a3d')}
+  oval(0,3,15,17,'#19b8a6');oval(0,8,8,9,'#a5f0d8');
+  for(const k of[-1,1]){oval(k*8,-13,7,7,'#fff');oval(k*8,-14,3,4,'#10261f')}
+  g.restore();
+}
+function text(t,y,s){g.font='bold '+s+'px Trebuchet MS';g.textAlign='center';g.lineWidth=5;g.strokeStyle='#10261f';g.strokeText(t,180,y);g.fillStyle='#fff3d6';g.fillText(t,180,y)}
+function draw(){
+  box(0,0,W,640,'#1f6f8b');
+  for(let r=0;r<10;r++){
+    const y=r*H;
+    if(r==0||r==9){
+      box(0,y,W,H,'#c9a45c');box(0,r?y:y+52,W,12,'#4f8a3c');
+    }else{
+      const l=lanes[r];
+      for(let k=0;k<5;k++)box(((k*90+time*l.speed*.6)%450+450)%450-60,y+8+(k*17)%46,30,2,'#4c9bb4');
+      for(const i of l.items)drawItem(i,y,Math.sign(l.speed));
+    }
+  }
+  drawFrog();
+  if(msgT>0)text(msg,330,30);
+  if(state!='play'){
+    box(0,0,W,640,'rgba(10,30,25,.8)');
+    text(state=='over'?'Fine della piena':'Salterina e la Piena',230,30);
+    if(state=='over')text('Punti: '+score,280,22);
+    text('Raggiungi la sponda in alto',340,18);
+    text('Evita acqua e coccodrilli',368,18);
+    text('Tocca o premi un tasto',440,20);
+  }
+  hud.textContent=`Rane ${lives??3}  ·  Punti ${score??0}  ·  Livello ${level??1}  ·  Record ${best}`;
+}
+const keys={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r',w:'u',s:'d',a:'l',d:'r',' ':'u',Enter:'u'};
+addEventListener('keydown',e=>{const k=keys[e.key];if(k){e.preventDefault();if(!e.repeat)move(k)}});
+document.querySelectorAll('button').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();move(b.dataset.d)}));
+let start;
+c.addEventListener('pointerdown',e=>start=[e.clientX,e.clientY]);
+c.addEventListener('pointerup',e=>{
+  if(!start)return;
+  const x=e.clientX-start[0],y=e.clientY-start[1];start=null;
+  if(Math.max(Math.abs(x),Math.abs(y))<20)move('u');
+  else move(Math.abs(x)>Math.abs(y)?(x>0?'r':'l'):(y>0?'d':'u'));
+});
+level=1;build();place();
+function loop(t){update(Math.min(.05,(t-last)/1000||0));last=t;draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
